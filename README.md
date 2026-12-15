@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Distributed Memory Grid for Real-Time LLM Inference.....
 
 ### A Distributed, Memory-Efficient LLM Inference Engine Using Tensor Parallelism and Continuous Batching
@@ -446,3 +447,7 @@ This project is licensed under the MIT License. See the `LICENSE` file for detai
 ---
 
 **Built to explore scalable, memory-efficient, and distributed Large Language Model inference.**
+=======
+# Distributed-Memory-Grid
+A Distributed, Memory-Efficient LLM Inference Engine Using Tensor Parallelism and Continuous Batching
+>>>>>>> 62f222e655e57f18f0498e69b3e9bf9dbc89a410
