@@ -1,0 +1,134 @@
+syntax = "proto3";
+
+package distributed_memory_grid;
+
+// -----------------------------
+// Worker registration
+// -----------------------------
+
+message WorkerRegistrationRequest {
+    string worker_id = 1;
+    string hostname = 2;
+    string ip_address = 3;
+    int32 grpc_port = 4;
+    string device = 5;
+    double total_memory_mb = 6;
+    double available_memory_mb = 7;
+    repeated string supported_models = 8;
+}
+
+message WorkerRegistrationResponse {
+    bool success = 1;
+    string message = 2;
+    string worker_id = 3;
+}
+
+// -----------------------------
+// Heartbeat
+// -----------------------------
+
+message HeartbeatRequest {
+    string worker_id = 1;
+    string status = 2;
+    double cpu_usage_percent = 3;
+    double memory_usage_percent = 4;
+    double available_memory_mb = 5;
+    int32 active_tasks = 6;
+}
+
+message HeartbeatResponse {
+    bool acknowledged = 1;
+    string message = 2;
+    int64 server_timestamp = 3;
+}
+
+// -----------------------------
+// Task execution
+// -----------------------------
+
+message TaskRequest {
+    string task_id = 1;
+    string task_type = 2;
+    string worker_id = 3;
+    string payload_json = 4;
+}
+
+message TaskResponse {
+    string task_id = 1;
+    bool success = 2;
+    string result_json = 3;
+    string error = 4;
+    double execution_time_ms = 5;
+}
+
+// -----------------------------
+// Token streaming
+// -----------------------------
+
+message TokenRequest {
+    string request_id = 1;
+    string prompt = 2;
+    string model_id = 3;
+    int32 max_tokens = 4;
+    double temperature = 5;
+}
+
+message TokenChunk {
+    string request_id = 1;
+    string token = 2;
+    int32 token_id = 3;
+    bool is_final = 4;
+    string error = 5;
+}
+
+// -----------------------------
+// Health checks
+// -----------------------------
+
+message HealthRequest {
+    string node_id = 1;
+}
+
+message HealthResponse {
+    bool healthy = 1;
+    string node_id = 2;
+    string status = 3;
+    string message = 4;
+}
+
+// -----------------------------
+// Distributed inference service
+// -----------------------------
+
+service InferenceService {
+
+    rpc RegisterWorker(
+        WorkerRegistrationRequest
+    ) returns (
+        WorkerRegistrationResponse
+    );
+
+    rpc SendHeartbeat(
+        HeartbeatRequest
+    ) returns (
+        HeartbeatResponse
+    );
+
+    rpc ExecuteTask(
+        TaskRequest
+    ) returns (
+        TaskResponse
+    );
+
+    rpc StreamTokens(
+        TokenRequest
+    ) returns (
+        stream TokenChunk
+    );
+
+    rpc CheckHealth(
+        HealthRequest
+    ) returns (
+        HealthResponse
+    );
+}

@@ -1,0 +1,1 @@
+import inference_pb2 as inference__pb2
