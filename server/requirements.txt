@@ -1,0 +1,65 @@
+
+# -------------------------------
+# API AND WEB SERVER
+# -------------------------------
+fastapi
+uvicorn[standard]
+httpx
+websockets
+
+# -------------------------------
+# PYDANTIC AND CONFIGURATION
+# -------------------------------
+pydantic>=2.0
+pydantic-settings
+python-dotenv
+email-validator
+
+# -------------------------------
+# AUTHENTICATION AND SECURITY
+# -------------------------------
+python-jose[cryptography]
+passlib[bcrypt]
+
+# -------------------------------
+# MACHINE LEARNING AND INFERENCE
+# Install PyTorch separately according to your hardware.
+transformers
+accelerate
+safetensors
+huggingface-hub
+numpy
+
+# -------------------------------
+# DISTRIBUTED COMMUNICATION
+# -------------------------------
+grpcio
+grpcio-tools
+protobuf
+
+# -------------------------------
+# DATABASE
+# -------------------------------
+sqlalchemy>=2.0
+alembic
+asyncpg
+aiosqlite
+
+# -------------------------------
+# CACHE AND MONITORING
+# -------------------------------
+redis
+psutil
+
+# -------------------------------
+# TESTING
+# -------------------------------
+pytest
+pytest-asyncio
+pytest-cov
+
+# -------------------------------
+# UTILITIES
+# -------------------------------
+packaging
+EOF
