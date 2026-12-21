@@ -1,11 +1,18 @@
-from .tensor_parallel import TensorParallel
-from .model_sharding import ModelSharding
-from .attention_parallel import AttentionParallel
-from .collective_ops import CollectiveOps
+
+"""
+Distributed parallel execution components.
+"""
+
+from app.engine.parallelism.distributed_executor import (
+    DistributedExecutor,
+    ExecutionTask,
+    ExecutionStatus,
+    DistributedExecutionError,
+)
 
 __all__ = [
-    "TensorParallel",
-    "ModelSharding",
-    "AttentionParallel",
-    "CollectiveOps",
+    "DistributedExecutor",
+    "ExecutionTask",
+    "ExecutionStatus",
+    "DistributedExecutionError",
 ]
