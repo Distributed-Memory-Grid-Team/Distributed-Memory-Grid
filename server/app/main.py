@@ -14,6 +14,8 @@ from app.api.websocket import (
     chat_socket_router,
     worker_socket_router,
 )
+
+# Monitoring imports
 from app.monitoring import (
     MetricsCollector,
     PerformanceMonitor,
@@ -61,7 +63,6 @@ async def lifespan(app: FastAPI):
     app.state.is_ready = False
     app.state.is_shutting_down = False
 
-    # Register monitoring services.
     app.state.metrics_collector = metrics_collector
     app.state.performance_monitor = performance_monitor
     app.state.node_health_monitor = node_health_monitor
@@ -70,7 +71,6 @@ async def lifespan(app: FastAPI):
     node_monitor_started = False
 
     try:
-        # Start node health monitoring.
         await node_health_monitor.start()
         node_monitor_started = True
 
@@ -83,34 +83,25 @@ async def lifespan(app: FastAPI):
         yield
 
     except Exception:
-        logger.exception(
-            "Application lifecycle encountered an error"
-        )
+        logger.exception("Application lifecycle error")
         raise
 
     finally:
-        logger.info(
-            "Shutting down Distributed Memory Grid API"
-        )
+        logger.info("Shutting down Distributed Memory Grid API")
 
         app.state.is_ready = False
         app.state.is_shutting_down = True
 
-        # Stop only services that successfully started.
         if node_monitor_started:
             try:
                 await node_health_monitor.stop()
-                logger.info(
-                    "Node health monitoring stopped"
-                )
+                logger.info("Node health monitoring stopped")
             except Exception:
                 logger.exception(
                     "Failed to stop node health monitoring"
                 )
 
-        logger.info(
-            "Application shutdown completed"
-        )
+        logger.info("Application shutdown completed")
 
 
 # --------------------------------------------------
@@ -154,10 +145,8 @@ app.add_middleware(
 # --------------------------------------------------
 
 @app.middleware("http")
-async def request_timing_middleware(
-    request: Request,
-    call_next,
-):
+async def request_timing_middleware(request: Request, call_next):
+
     start_time = time.perf_counter()
 
     try:
@@ -229,15 +218,11 @@ async def root():
         "success": True,
         "application": "Distributed Memory Grid",
         "version": "1.0.0",
-        "description": (
-            "Real-Time Distributed LLM Inference Platform"
-        ),
+        "description": "Real-Time Distributed LLM Inference Platform",
         "status": "running",
         "documentation": "/docs",
         "health": "/api/v1/health",
-        "timestamp": datetime.now(
-            timezone.utc
-        ).isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
 
@@ -248,11 +233,7 @@ async def root():
 @app.get("/api/status", tags=["System"])
 async def application_status(request: Request):
 
-    start_time = getattr(
-        request.app.state,
-        "start_time",
-        None,
-    )
+    start_time = getattr(request.app.state, "start_time", None)
 
     uptime = (
         time.time() - start_time
@@ -260,12 +241,7 @@ async def application_status(request: Request):
         else 0
     )
 
-    is_ready = getattr(
-        request.app.state,
-        "is_ready",
-        False,
-    )
-
+    is_ready = getattr(request.app.state, "is_ready", False)
     is_shutting_down = getattr(
         request.app.state,
         "is_shutting_down",
@@ -282,9 +258,7 @@ async def application_status(request: Request):
         ),
         "ready": is_ready,
         "uptime_seconds": round(uptime, 2),
-        "timestamp": datetime.now(
-            timezone.utc
-        ).isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
 
@@ -295,11 +269,7 @@ async def application_status(request: Request):
 @app.get("/api/ready", tags=["System"])
 async def readiness_check(request: Request):
 
-    is_ready = getattr(
-        request.app.state,
-        "is_ready",
-        False,
-    )
+    is_ready = getattr(request.app.state, "is_ready", False)
 
     if not is_ready:
         return JSONResponse(
@@ -322,10 +292,7 @@ async def readiness_check(request: Request):
 # RESOURCE METRICS
 # --------------------------------------------------
 
-@app.get(
-    "/api/monitoring/resources",
-    tags=["Monitoring"],
-)
+@app.get("/api/monitoring/resources", tags=["Monitoring"])
 async def get_resource_metrics():
 
     return {
@@ -338,10 +305,7 @@ async def get_resource_metrics():
 # SYSTEM METRICS
 # --------------------------------------------------
 
-@app.get(
-    "/api/monitoring/metrics",
-    tags=["Monitoring"],
-)
+@app.get("/api/monitoring/metrics", tags=["Monitoring"])
 async def get_system_metrics():
 
     return {
@@ -354,10 +318,7 @@ async def get_system_metrics():
 # PERFORMANCE METRICS
 # --------------------------------------------------
 
-@app.get(
-    "/api/monitoring/performance",
-    tags=["Monitoring"],
-)
+@app.get("/api/monitoring/performance", tags=["Monitoring"])
 async def get_performance_metrics():
 
     return {
@@ -370,10 +331,7 @@ async def get_performance_metrics():
 # NODE HEALTH METRICS
 # --------------------------------------------------
 
-@app.get(
-    "/api/monitoring/nodes",
-    tags=["Monitoring"],
-)
+@app.get("/api/monitoring/nodes", tags=["Monitoring"])
 async def get_node_health():
 
     return {
@@ -387,24 +345,19 @@ async def get_node_health():
 # --------------------------------------------------
 
 @app.exception_handler(Exception)
-async def global_exception_handler(
-    request: Request,
-    exc: Exception,
-):
+async def global_exception_handler(request: Request, exc: Exception):
 
-    logger.exception(
+    logger.error(
         "Application error on %s %s",
         request.method,
         request.url.path,
-        exc_info=exc,
+        exc_info=(type(exc), exc, exc.__traceback__),
     )
 
     return JSONResponse(
         status_code=500,
         content={
             "success": False,
-            "message": (
-                "An unexpected application error occurred."
-            ),
+            "message": "An unexpected application error occurred.",
         },
     )
