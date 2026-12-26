@@ -1,5 +1,5 @@
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 
 import {
   Activity,
@@ -15,10 +15,14 @@ import {
   Clock3,
   CheckCircle2,
   AlertCircle,
-  MoreHorizontal,
+  RefreshCw,
   ChevronRight,
   Gauge,
   Layers,
+  Wifi,
+  Boxes,
+  ShieldCheck,
+  CircleDot,
 } from "lucide-react";
 
 import {
@@ -93,42 +97,42 @@ const quickLinks = [
   {
     id: "cluster",
     title: "Cluster Nodes",
-    description: "Manage distributed worker nodes and resource status.",
+    description: "Manage distributed worker nodes and resource allocation.",
     icon: Network,
     color: "blue",
-    detail: "12 / 14 Active",
+    detail: "Worker infrastructure",
   },
   {
     id: "models",
     title: "Model Registry",
-    description: "Browse, register, and manage inference models.",
+    description: "Browse and manage registered inference models.",
     icon: Database,
     color: "cyan",
-    detail: "8 Registered Models",
+    detail: "Model management",
   },
   {
     id: "inference",
     title: "Inference Playground",
-    description: "Test models and run inference requests.",
+    description: "Execute inference requests and test language models.",
     icon: BrainCircuit,
     color: "purple",
-    detail: "Try Model Inference",
+    detail: "Run model inference",
   },
   {
     id: "memory",
     title: "Memory Cache",
-    description: "Inspect cache entries and distributed memory usage.",
+    description: "Inspect distributed memory and cache allocation.",
     icon: HardDrive,
     color: "green",
-    detail: "94.8% Cache Hit Rate",
+    detail: "Memory management",
   },
   {
     id: "monitoring",
     title: "Monitoring & Metrics",
-    description: "Review performance, latency, alerts, and node health.",
+    description: "Analyze cluster performance and system health.",
     icon: Activity,
     color: "orange",
-    detail: "View System Metrics",
+    detail: "Performance analytics",
   },
 ];
 
@@ -139,12 +143,13 @@ function StatCard({
   icon: Icon,
   positive,
   description,
+  accent,
 }) {
   return (
-    <div className="dashboard-stat-card">
+    <div className={`dashboard-stat-card ${accent}`}>
       <div className="stat-card-top">
         <div className="stat-icon">
-          <Icon size={20} />
+          <Icon size={20} strokeWidth={1.8} />
         </div>
 
         <span className={`stat-change ${positive ? "positive" : "negative"}`}>
@@ -165,86 +170,125 @@ function StatCard({
 }
 
 function Dashboard({ onNavigate = () => {} }) {
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState("Just now");
+
+  const totalNodes = nodes.length;
+
+  const activeNodes = useMemo(
+    () => nodes.filter((node) => node.status === "Healthy").length,
+    []
+  );
+
   const handleNavigate = (pageId) => {
     onNavigate(pageId);
+  };
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+
+    setTimeout(() => {
+      setLastUpdated(
+        new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      );
+      setRefreshing(false);
+    }, 500);
+  };
+
+  const chartTooltipStyle = {
+    background: "#111c2e",
+    border: "1px solid #293d59",
+    borderRadius: "10px",
+    color: "#f1f5f9",
+    fontSize: "12px",
   };
 
   return (
     <div className="dashboard-page">
 
-      {/* Page Header */}
-      <div className="dashboard-header">
-        <div>
+      {/* Header */}
+      <header className="dashboard-header">
+        <div className="dashboard-heading-content">
           <div className="dashboard-breadcrumb">
-            Overview <span>/</span> Dashboard
+            Workspace <span>/</span> Overview
           </div>
 
-          <h1>Dashboard</h1>
+          <h1>Infrastructure Dashboard</h1>
 
           <p>
-            Monitor your distributed memory infrastructure and
-            real-time LLM inference performance.
+            Monitor distributed memory infrastructure and real-time
+            LLM inference performance.
           </p>
         </div>
 
         <div className="dashboard-header-actions">
           <div className="live-indicator">
-            <span className="live-dot"></span>
+            <span className="live-dot" />
             System Overview
           </div>
 
           <button
             className="refresh-button"
             type="button"
-            onClick={() => window.location.reload()}
+            onClick={handleRefresh}
+            disabled={refreshing}
           >
-            <Activity size={16} />
-            Refresh
+            <RefreshCw
+              size={15}
+              className={refreshing ? "refresh-spin" : ""}
+            />
+            {refreshing ? "Refreshing..." : "Refresh"}
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* System Status */}
-      <div className="system-status-banner">
+      {/* Status Banner */}
+      <section className="system-status-banner">
         <div className="system-status-left">
           <div className="system-status-icon">
-            <CheckCircle2 size={21} />
+            <ShieldCheck size={22} />
           </div>
 
-          <div>
+          <div className="system-status-content">
             <h3>Infrastructure Overview</h3>
             <p>
-              Dashboard preview data · Not connected to live metrics yet
+              Dashboard preview data. Live backend integration is pending.
             </p>
           </div>
         </div>
 
         <div className="system-status-right">
           <span className="status-pill">
-            <span></span>
-            Demo data
+            <span className="status-pill-dot" />
+            Sample Metrics
           </span>
+          <span className="last-updated">Updated {lastUpdated}</span>
         </div>
-      </div>
+      </section>
 
       {/* Statistics */}
-      <div className="dashboard-stats-grid">
+      <section className="dashboard-stats-grid">
         <StatCard
-          title="Total Inference Requests"
+          title="Inference Requests"
           value="24,892"
           change="12.8%"
           icon={Activity}
           positive={true}
-          description="Compared to previous period"
+          accent="stat-blue"
+          description="Sample period comparison"
         />
 
         <StatCard
           title="Active Memory Nodes"
-          value="12 / 14"
-          change="2 nodes offline"
+          value={`${activeNodes} / ${totalNodes}`}
+          change="1 warning"
           icon={Server}
-          positive={true}
-          description="Distributed cluster nodes"
+          positive={false}
+          accent="stat-cyan"
+          description="Registered sample nodes"
         />
 
         <StatCard
@@ -252,50 +296,56 @@ function Dashboard({ onNavigate = () => {} }) {
           value="68.4%"
           change="4.2%"
           icon={Database}
-          positive={true}
-          description="Distributed memory capacity"
+          positive={false}
+          accent="stat-purple"
+          description="Sample memory allocation"
         />
 
         <StatCard
-          title="Average Inference Latency"
+          title="Inference Latency"
           value="42 ms"
           change="8.5%"
           icon={Zap}
           positive={true}
-          description="Average response latency"
+          accent="stat-green"
+          description="Sample average response time"
         />
-      </div>
+      </section>
 
-      {/* Main Charts */}
-      <div className="dashboard-charts-grid">
+      {/* Charts */}
+      <section className="dashboard-charts-grid">
 
-        {/* Inference Chart */}
+        {/* Inference Performance */}
         <div className="dashboard-panel inference-panel">
           <div className="panel-header">
             <div>
+              <div className="panel-eyebrow">PERFORMANCE ANALYTICS</div>
               <h3>Inference Performance</h3>
-              <p>Inference request activity over time</p>
+              <p>Request activity throughout the day</p>
             </div>
 
-            <button className="icon-button" type="button">
-              <MoreHorizontal size={20} />
-            </button>
+            <div className="panel-icon-box">
+              <Activity size={19} />
+            </div>
           </div>
 
           <div className="chart-legend">
             <span>
-              <i className="legend-blue"></i>
-              Requests
+              <i className="legend-blue" />
+              Inference Requests
             </span>
             <span>
-              <i className="legend-cyan"></i>
-              Latency trend
+              <i className="legend-cyan" />
+              Latency trend (reference)
             </span>
           </div>
 
           <div className="chart-container">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={inferenceData}>
+              <AreaChart
+                data={inferenceData}
+                margin={{ top: 10, right: 8, left: -18, bottom: 0 }}
+              >
                 <defs>
                   <linearGradient
                     id="dashboardRequestGradient"
@@ -304,40 +354,34 @@ function Dashboard({ onNavigate = () => {} }) {
                     x2="0"
                     y2="1"
                   >
-                    <stop offset="0%" stopColor="#438BFA" stopOpacity={0.3} />
-                    <stop offset="100%" stopColor="#438BFA" stopOpacity={0} />
+                    <stop offset="0%" stopColor="#438BFA" stopOpacity={0.32} />
+                    <stop offset="95%" stopColor="#438BFA" stopOpacity={0} />
                   </linearGradient>
                 </defs>
 
                 <CartesianGrid
                   stroke="#26364A"
-                  strokeDasharray="4 4"
+                  strokeDasharray="4 5"
                   vertical={false}
                 />
 
                 <XAxis
                   dataKey="time"
-                  stroke="#8190A5"
+                  stroke="#71839d"
                   tickLine={false}
                   axisLine={false}
                   fontSize={11}
+                  minTickGap={20}
                 />
 
                 <YAxis
-                  stroke="#8190A5"
+                  stroke="#71839d"
                   tickLine={false}
                   axisLine={false}
                   fontSize={11}
                 />
 
-                <Tooltip
-                  contentStyle={{
-                    background: "#172438",
-                    border: "1px solid #30435C",
-                    borderRadius: "8px",
-                    color: "#FFFFFF",
-                  }}
-                />
+                <Tooltip contentStyle={chartTooltipStyle} />
 
                 <Area
                   type="monotone"
@@ -346,62 +390,74 @@ function Dashboard({ onNavigate = () => {} }) {
                   strokeWidth={2.5}
                   fill="url(#dashboardRequestGradient)"
                   name="Requests"
+                  activeDot={{ r: 5, fill: "#438BFA" }}
                 />
               </AreaChart>
             </ResponsiveContainer>
           </div>
+
+          <div className="chart-footer">
+            <span><CircleDot size={13} /> Sample inference activity</span>
+            <span>08 hourly data points</span>
+          </div>
         </div>
 
-        {/* Memory Chart */}
+        {/* Memory Distribution */}
         <div className="dashboard-panel memory-panel">
           <div className="panel-header">
             <div>
+              <div className="panel-eyebrow">RESOURCE ALLOCATION</div>
               <h3>Memory Distribution</h3>
-              <p>Memory utilization by node</p>
+              <p>Memory usage across sample nodes</p>
             </div>
 
-            <Database size={19} className="panel-header-icon" />
+            <div className="panel-icon-box">
+              <Database size={19} />
+            </div>
           </div>
 
           <div className="memory-chart">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={memoryData} layout="vertical">
+              <BarChart
+                data={memoryData}
+                layout="vertical"
+                margin={{ top: 5, right: 12, left: 0, bottom: 0 }}
+              >
                 <CartesianGrid
                   stroke="#26364A"
-                  strokeDasharray="4 4"
+                  strokeDasharray="4 5"
                   horizontal={false}
                 />
 
                 <XAxis
                   type="number"
                   domain={[0, 100]}
-                  stroke="#8190A5"
+                  stroke="#71839d"
                   fontSize={10}
+                  tickLine={false}
+                  axisLine={false}
                 />
 
                 <YAxis
                   type="category"
                   dataKey="name"
-                  stroke="#8190A5"
+                  stroke="#71839d"
                   fontSize={10}
-                  width={70}
+                  width={62}
                   tickLine={false}
+                  axisLine={false}
                 />
 
                 <Tooltip
-                  contentStyle={{
-                    background: "#172438",
-                    border: "1px solid #30435C",
-                    borderRadius: "8px",
-                    color: "#FFFFFF",
-                  }}
+                  contentStyle={chartTooltipStyle}
+                  formatter={(value) => [`${value}%`, "Memory usage"]}
                 />
 
                 <Bar
                   dataKey="memory"
                   fill="#438BFA"
                   radius={[0, 5, 5, 0]}
-                  barSize={12}
+                  barSize={13}
                   name="Memory Usage"
                 />
               </BarChart>
@@ -410,59 +466,64 @@ function Dashboard({ onNavigate = () => {} }) {
 
           <div className="memory-summary">
             <div>
-              <span className="summary-dot blue"></span>
+              <span className="summary-dot blue" />
               <span>Average usage</span>
             </div>
             <strong>65.2%</strong>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Quick Navigation */}
-      <div className="dashboard-section-heading">
-        <div>
-          <h2>Workspace Overview</h2>
-          <p>Open and manage different parts of your infrastructure.</p>
+      {/* Workspace */}
+      <section className="dashboard-section">
+        <div className="dashboard-section-heading">
+          <div>
+            <div className="panel-eyebrow">PLATFORM MODULES</div>
+            <h2>Workspace Overview</h2>
+            <p>Access your distributed inference infrastructure.</p>
+          </div>
+
+          <Layers size={21} />
         </div>
-        <Layers size={20} />
-      </div>
 
-      <div className="dashboard-quick-links">
-        {quickLinks.map((item) => {
-          const Icon = item.icon;
+        <div className="dashboard-quick-links">
+          {quickLinks.map((item) => {
+            const Icon = item.icon;
 
-          return (
-            <button
-              type="button"
-              className="quick-link-card"
-              key={item.id}
-              onClick={() => handleNavigate(item.id)}
-            >
-              <div className={`quick-link-icon ${item.color}`}>
-                <Icon size={21} />
-              </div>
+            return (
+              <button
+                type="button"
+                className="quick-link-card"
+                key={item.id}
+                onClick={() => handleNavigate(item.id)}
+              >
+                <div className={`quick-link-icon ${item.color}`}>
+                  <Icon size={21} />
+                </div>
 
-              <div className="quick-link-content">
-                <h3>{item.title}</h3>
-                <p>{item.description}</p>
-                <span>{item.detail}</span>
-              </div>
+                <div className="quick-link-content">
+                  <h3>{item.title}</h3>
+                  <p>{item.description}</p>
+                  <span>{item.detail}</span>
+                </div>
 
-              <ChevronRight className="quick-link-arrow" size={18} />
-            </button>
-          );
-        })}
-      </div>
+                <ChevronRight className="quick-link-arrow" size={18} />
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
-      {/* Infrastructure + Quick Metrics */}
-      <div className="dashboard-bottom-grid">
+      {/* Infrastructure */}
+      <section className="dashboard-bottom-grid">
 
-        {/* Node Table */}
+        {/* Cluster Nodes */}
         <div className="dashboard-panel nodes-panel">
           <div className="panel-header">
             <div>
+              <div className="panel-eyebrow">CLUSTER MANAGEMENT</div>
               <h3>Cluster Nodes</h3>
-              <p>Current distributed infrastructure status</p>
+              <p>Distributed worker resource status</p>
             </div>
 
             <button
@@ -470,7 +531,7 @@ function Dashboard({ onNavigate = () => {} }) {
               type="button"
               onClick={() => handleNavigate("cluster")}
             >
-              View all <ChevronRight size={14} />
+              View all <ChevronRight size={15} />
             </button>
           </div>
 
@@ -501,9 +562,9 @@ function Dashboard({ onNavigate = () => {} }) {
                         }`}
                       >
                         {node.status === "Healthy" ? (
-                          <CheckCircle2 size={12} />
+                          <CheckCircle2 size={13} />
                         ) : (
-                          <AlertCircle size={12} />
+                          <AlertCircle size={13} />
                         )}
                         {node.status}
                       </span>
@@ -517,15 +578,22 @@ function Dashboard({ onNavigate = () => {} }) {
               </tbody>
             </table>
           </div>
+
+          <div className="nodes-footer">
+            <span><Server size={14} /> Sample worker registry</span>
+            <span>{activeNodes} healthy / {totalNodes} shown</span>
+          </div>
         </div>
 
-        {/* Quick Information */}
+        {/* Resources */}
         <div className="dashboard-panel quick-panel">
           <div className="panel-header">
             <div>
+              <div className="panel-eyebrow">SYSTEM HEALTH</div>
               <h3>System Resources</h3>
-              <p>Infrastructure overview</p>
+              <p>Infrastructure resource overview</p>
             </div>
+            <Gauge size={20} className="panel-header-icon" />
           </div>
 
           <div className="resource-item">
@@ -538,9 +606,8 @@ function Dashboard({ onNavigate = () => {} }) {
                 <span>CPU Utilization</span>
                 <strong>56%</strong>
               </div>
-
               <div className="resource-track">
-                <div className="resource-fill cpu-fill" style={{ width: "56%" }}></div>
+                <div className="resource-fill cpu-fill" style={{ width: "56%" }} />
               </div>
             </div>
           </div>
@@ -555,9 +622,8 @@ function Dashboard({ onNavigate = () => {} }) {
                 <span>Memory Usage</span>
                 <strong>68%</strong>
               </div>
-
               <div className="resource-track">
-                <div className="resource-fill memory-fill" style={{ width: "68%" }}></div>
+                <div className="resource-fill memory-fill" style={{ width: "68%" }} />
               </div>
             </div>
           </div>
@@ -572,9 +638,8 @@ function Dashboard({ onNavigate = () => {} }) {
                 <span>Network Utilization</span>
                 <strong>42%</strong>
               </div>
-
               <div className="resource-track">
-                <div className="resource-fill network-fill" style={{ width: "42%" }}></div>
+                <div className="resource-fill network-fill" style={{ width: "42%" }} />
               </div>
             </div>
           </div>
@@ -587,12 +652,12 @@ function Dashboard({ onNavigate = () => {} }) {
             <div className="resource-content">
               <div className="resource-label">
                 <span>Inference Engine</span>
-                <strong className="engine-active">Active</strong>
+                <strong className="engine-active">Preview</strong>
               </div>
 
               <div className="resource-subtitle">
-                <span className="live-dot"></span>
-                Engine operational (demo)
+                <span className="live-dot" />
+                Backend integration pending
               </div>
             </div>
           </div>
@@ -603,20 +668,23 @@ function Dashboard({ onNavigate = () => {} }) {
             onClick={() => handleNavigate("monitoring")}
           >
             Open Monitoring & Metrics
-            <ChevronRight size={15} />
+            <ChevronRight size={16} />
           </button>
         </div>
-      </div>
+      </section>
 
       {/* Footer */}
-      <div className="dashboard-footer">
+      <footer className="dashboard-footer">
         <span>
-          <Clock3 size={13} />
+          <Boxes size={14} />
           Distributed Memory Grid
         </span>
 
-        <span>Dashboard preview · Static sample data</span>
-      </div>
+        <span>
+          <Wifi size={14} />
+          UI Preview · Static sample metrics
+        </span>
+      </footer>
     </div>
   );
 }
