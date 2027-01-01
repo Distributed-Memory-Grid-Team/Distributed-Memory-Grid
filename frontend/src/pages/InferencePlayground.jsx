@@ -1,5 +1,12 @@
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
 import {
   BrainCircuit,
   Send,
@@ -18,15 +25,24 @@ import {
   AlertCircle,
   Wifi,
   WifiOff,
+  Activity,
+  Server,
+  Gauge,
+  ChevronDown,
+  FileText,
+  CheckCircle2,
+  Info,
 } from "lucide-react";
+
 import "./InferencePlayground.css";
 
-// --------------------------------------------------
+// ======================================================
 // API CONFIGURATION
-// --------------------------------------------------
+// ======================================================
 
 const API_BASE = (
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api/v1"
+  import.meta.env.VITE_API_BASE_URL ||
+  "http://127.0.0.1:8000/api/v1"
 ).replace(/\/+$/, "");
 
 const API_ENDPOINTS = {
@@ -34,9 +50,21 @@ const API_ENDPOINTS = {
   chat: `${API_BASE}/chat`,
 };
 
-// --------------------------------------------------
-// API HELPERS
-// --------------------------------------------------
+// ======================================================
+// DEFAULT SETTINGS
+// ======================================================
+
+const DEFAULT_SETTINGS = {
+  temperature: 0.7,
+  maxTokens: 512,
+  topP: 0.9,
+};
+
+const MAX_PROMPT_LENGTH = 10000;
+
+// ======================================================
+// API HELPER
+// ======================================================
 
 async function apiRequest(url, options = {}) {
   const response = await fetch(url, {
@@ -51,91 +79,157 @@ async function apiRequest(url, options = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
+    const detail =
+      typeof data.detail === "string"
+        ? data.detail
+        : Array.isArray(data.detail)
+          ? data.detail.map((item) => item.msg || "Validation error").join(", ")
+          : null;
+
     throw new Error(
-      data.detail ||
-        data.message ||
-        `Request failed with status ${response.status}`
+      detail ||
+      data.message ||
+      data.error ||
+      `API request failed (${response.status})`
     );
   }
 
   return data;
 }
 
+// ======================================================
+// MODEL NORMALIZATION
+// ======================================================
+
 function normalizeModels(data) {
-  const rawModels = Array.isArray(data?.models) ? data.models : [];
+  const rawModels = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.models)
+      ? data.models
+      : Array.isArray(data?.data?.models)
+        ? data.data.models
+        : [];
 
-  return rawModels.map((item, index) => {
-    if (typeof item === "string") {
+  return rawModels
+    .map((item, index) => {
+      if (typeof item === "string") {
+        return {
+          id: item,
+          name: item,
+          description: "Registered inference model",
+        };
+      }
+
+      const name =
+        item?.model_name ||
+        item?.name ||
+        item?.model ||
+        item?.id ||
+        `Model ${index + 1}`;
+
       return {
-        id: item,
-        name: item,
-        description: "Registered backend model",
+        id: String(
+          item?.id ||
+          item?.model_name ||
+          item?.name ||
+          item?.model ||
+          name
+        ),
+        name: String(name),
+        description:
+          item?.description ||
+          item?.architecture ||
+          item?.type ||
+          "Registered inference model",
       };
-    }
-
-    const name =
-      item?.model_name ||
-      item?.name ||
-      item?.model ||
-      item?.id ||
-      `Model ${index + 1}`;
-
-    return {
-      id: String(item?.id || item?.model_name || item?.name || item?.model || name),
-      name: String(name),
-      description:
-        item?.description ||
-        item?.architecture ||
-        item?.type ||
-        "Registered backend model",
-    };
-  });
+    })
+    .filter((model) => model.id);
 }
+
+// ======================================================
+// ERROR HELPER
+// ======================================================
 
 function getErrorMessage(error) {
-  return error instanceof Error
-    ? error.message
-    : "An unexpected error occurred.";
+  if (error instanceof TypeError) {
+    return "Unable to reach the inference API. Check that your FastAPI server is running and the API URL is correct.";
+  }
+
+  return error?.message || "An unexpected error occurred.";
 }
 
-// --------------------------------------------------
-// COMPONENT
-// --------------------------------------------------
+// ======================================================
+// FORMAT HELPERS
+// ======================================================
+
+function formatNumber(value) {
+  return Number(value).toLocaleString();
+}
+
+function formatLatency(value) {
+  if (value === null || value === undefined) return "--";
+  return `${value.toLocaleString()} ms`;
+}
+
+// ======================================================
+// MAIN COMPONENT
+// ======================================================
 
 export default function InferencePlayground() {
+  // Models
   const [models, setModels] = useState([]);
-  const [selectedModel, setSelectedModel] = useState("tinyllama");
+  const [selectedModel, setSelectedModel] = useState("");
 
+  // Prompt
   const [prompt, setPrompt] = useState("");
-  const [temperature, setTemperature] = useState(0.7);
-  const [maxTokens, setMaxTokens] = useState(512);
-  const [topP, setTopP] = useState(0.9);
 
+  // Generation settings
+  const [temperature, setTemperature] = useState(
+    DEFAULT_SETTINGS.temperature
+  );
+
+  const [maxTokens, setMaxTokens] = useState(
+    DEFAULT_SETTINGS.maxTokens
+  );
+
+  const [topP, setTopP] = useState(DEFAULT_SETTINGS.topP);
+
+  // Response
   const [response, setResponse] = useState("");
   const [requestId, setRequestId] = useState("");
 
+  // Status
   const [loading, setLoading] = useState(false);
   const [modelsLoading, setModelsLoading] = useState(true);
-  const [copied, setCopied] = useState(false);
-  const [hasGenerated, setHasGenerated] = useState(false);
-
   const [connectionStatus, setConnectionStatus] = useState("checking");
-  const [error, setError] = useState("");
 
+  // Notifications
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  // Metrics
   const [metrics, setMetrics] = useState({
     latency: null,
     characters: null,
-    speed: null,
   });
+
+  const [hasGenerated, setHasGenerated] = useState(false);
+
+  const requestInProgress = useRef(false);
+  const copyTimeout = useRef(null);
+
+  // ====================================================
+  // SELECTED MODEL
+  // ====================================================
 
   const selectedModelInfo = useMemo(
     () => models.find((model) => model.id === selectedModel),
     [models, selectedModel]
   );
 
-  // --------------------------------------------------
-  // LOAD REAL MODELS
-  // --------------------------------------------------
+  // ====================================================
+  // LOAD MODELS
+  // ====================================================
 
   const loadModels = useCallback(async () => {
     setModelsLoading(true);
@@ -153,18 +247,22 @@ export default function InferencePlayground() {
       setModels(registeredModels);
       setConnectionStatus("connected");
 
-      if (registeredModels.length > 0) {
-        setSelectedModel((current) => {
-          const stillExists = registeredModels.some(
-            (model) => model.id === current
-          );
+      setSelectedModel((current) => {
+        if (
+          current &&
+          registeredModels.some((model) => model.id === current)
+        ) {
+          return current;
+        }
 
-          return stillExists ? current : registeredModels[0].id;
-        });
-      }
+        return registeredModels[0]?.id || "";
+      });
     } catch (err) {
-      setConnectionStatus("disconnected");
+      console.error("Model loading error:", err);
+
       setModels([]);
+      setSelectedModel("");
+      setConnectionStatus("disconnected");
       setError(getErrorMessage(err));
     } finally {
       setModelsLoading(false);
@@ -173,28 +271,48 @@ export default function InferencePlayground() {
 
   useEffect(() => {
     loadModels();
+
+    return () => {
+      if (copyTimeout.current) {
+        clearTimeout(copyTimeout.current);
+      }
+    };
   }, [loadModels]);
 
-  // --------------------------------------------------
-  // GENERATE REAL INFERENCE
-  // --------------------------------------------------
+  // ====================================================
+  // GENERATE INFERENCE
+  // ====================================================
 
   const handleGenerate = async () => {
+    if (requestInProgress.current) return;
+
     if (!prompt.trim()) {
       setError("Please enter a prompt before generating a response.");
       return;
     }
 
-    if (prompt.length > 10000) {
+    if (prompt.length > MAX_PROMPT_LENGTH) {
       setError("Prompt cannot exceed 10,000 characters.");
       return;
     }
+
+    if (!selectedModel) {
+      setError("No model is selected. Register or load a model first.");
+      return;
+    }
+
+    requestInProgress.current = true;
 
     setLoading(true);
     setError("");
     setResponse("");
     setRequestId("");
     setHasGenerated(false);
+
+    setMetrics({
+      latency: null,
+      characters: null,
+    });
 
     const startTime = performance.now();
 
@@ -206,94 +324,121 @@ export default function InferencePlayground() {
           model: selectedModel,
           max_tokens: Number(maxTokens),
           temperature: Number(temperature),
+          top_p: Number(topP),
         }),
       });
 
-      const endTime = performance.now();
-      const elapsed = Math.round(endTime - startTime);
+      const elapsed = Math.round(performance.now() - startTime);
 
       if (data.success === false) {
-        throw new Error(data.message || "Inference generation failed.");
+        throw new Error(
+          data.message || "Inference generation failed."
+        );
       }
 
-      const generatedText = data.response;
+      const generatedText =
+        typeof data.response === "string"
+          ? data.response
+          : typeof data.generated_text === "string"
+            ? data.generated_text
+            : typeof data.output === "string"
+              ? data.output
+              : null;
 
-      if (
-        generatedText === undefined ||
-        generatedText === null ||
-        typeof generatedText !== "string"
-      ) {
+      if (generatedText === null) {
         throw new Error(
           "The backend did not return a valid response string."
         );
       }
 
       setResponse(generatedText);
-      setRequestId(data.request_id || "");
-      setHasGenerated(true);
-      setConnectionStatus("connected");
 
-      // These are client-measured values, not backend token statistics.
+      setRequestId(
+        data.request_id ||
+        data.requestId ||
+        ""
+      );
+
       setMetrics({
         latency: elapsed,
         characters: generatedText.length,
-        speed: null,
       });
+
+      setHasGenerated(true);
+      setConnectionStatus("connected");
     } catch (err) {
+      console.error("Inference generation error:", err);
+
       setError(getErrorMessage(err));
-      setConnectionStatus("disconnected");
+      setConnectionStatus(
+        err instanceof TypeError ? "disconnected" : "connected"
+      );
     } finally {
+      requestInProgress.current = false;
       setLoading(false);
     }
   };
 
-  // --------------------------------------------------
+  // ====================================================
   // CLEAR PROMPT AND RESPONSE
-  // --------------------------------------------------
+  // ====================================================
 
   const handleClear = () => {
+    if (loading) return;
+
     setPrompt("");
     setResponse("");
     setRequestId("");
     setError("");
     setHasGenerated(false);
+    setCopied(false);
 
     setMetrics({
       latency: null,
       characters: null,
-      speed: null,
     });
   };
 
-  // --------------------------------------------------
+  // ====================================================
   // RESET SETTINGS
-  // --------------------------------------------------
+  // ====================================================
 
   const resetSettings = () => {
-    setTemperature(0.7);
-    setMaxTokens(512);
-    setTopP(0.9);
+    if (loading) return;
+
+    setTemperature(DEFAULT_SETTINGS.temperature);
+    setMaxTokens(DEFAULT_SETTINGS.maxTokens);
+    setTopP(DEFAULT_SETTINGS.topP);
   };
 
-  // --------------------------------------------------
+  // ====================================================
   // COPY RESPONSE
-  // --------------------------------------------------
+  // ====================================================
 
   const handleCopy = async () => {
     if (!response) return;
 
     try {
       await navigator.clipboard.writeText(response);
+
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
+
+      if (copyTimeout.current) {
+        clearTimeout(copyTimeout.current);
+      }
+
+      copyTimeout.current = setTimeout(() => {
+        setCopied(false);
+      }, 1800);
+    } catch (err) {
+      console.error("Copy error:", err);
       setError("Unable to copy the response.");
     }
   };
 
-  // --------------------------------------------------
+  // ====================================================
   // KEYBOARD SHORTCUT
-  // --------------------------------------------------
+  // ====================================================
 
   const handlePromptKeyDown = (event) => {
     if (
@@ -301,88 +446,112 @@ export default function InferencePlayground() {
       (event.ctrlKey || event.metaKey) &&
       !loading
     ) {
+      event.preventDefault();
       handleGenerate();
     }
   };
 
-  // --------------------------------------------------
+  // ====================================================
   // RENDER
-  // --------------------------------------------------
+  // ====================================================
 
   return (
     <div className="playground-page">
+
       {/* HEADER */}
 
-      <div className="playground-header">
-        <div>
+      <header className="playground-header">
+
+        <div className="playground-header-content">
+
           <div className="playground-breadcrumb">
-            Dashboard / Inference Playground
+            <span>Dashboard</span>
+            <span>/</span>
+            <strong>Inference Playground</strong>
           </div>
 
           <h1>Inference Playground</h1>
 
           <p>
-            Test real-time model inference through your distributed memory
-            grid.
+            Explore and test model inference through your
+            Distributed Memory Grid.
           </p>
+
         </div>
 
-        <div className="playground-header-status">
-          {connectionStatus === "connected" ? (
-            <>
-              <span className="playground-live-dot" />
-              Backend Connected
-            </>
-          ) : connectionStatus === "checking" ? (
-            <>
-              <RefreshCw size={15} className="animate-spin" />
-              Connecting...
-            </>
-          ) : (
-            <>
-              <WifiOff size={15} />
-              Backend Disconnected
-            </>
-          )}
+        <div className="playground-header-actions">
+
+          <div
+            className={`playground-header-status status-${connectionStatus}`}
+          >
+            {connectionStatus === "connected" ? (
+              <>
+                <span className="playground-live-dot" />
+                Backend Connected
+              </>
+            ) : connectionStatus === "checking" ? (
+              <>
+                <RefreshCw size={15} className="animate-spin" />
+                Connecting...
+              </>
+            ) : (
+              <>
+                <WifiOff size={15} />
+                Backend Disconnected
+              </>
+            )}
+          </div>
 
           <button
             type="button"
-            className="reset-settings-button"
+            className="playground-icon-button"
             onClick={loadModels}
-            disabled={modelsLoading}
+            disabled={modelsLoading || loading}
             title="Refresh registered models"
           >
-            <RefreshCw size={15} />
+            <RefreshCw
+              size={17}
+              className={modelsLoading ? "animate-spin" : ""}
+            />
           </button>
+
         </div>
-      </div>
 
-      {/* BANNER */}
+      </header>
 
-      <div className="playground-banner">
+      {/* INFORMATION BANNER */}
+
+      <section className="playground-banner">
+
         <div className="playground-banner-icon">
-          <BrainCircuit size={24} />
+          <BrainCircuit size={25} />
         </div>
 
         <div className="playground-banner-text">
           <strong>Live inference environment</strong>
+
           <p>
-            Requests are processed by your FastAPI inference engine.
-            Responses are not simulated.
+            Prompts are sent to your FastAPI inference engine.
+            Responses come from the configured backend model.
           </p>
         </div>
 
-        <span className="playground-demo-badge">
+        <div className="playground-banner-badge">
+          <span />
           {connectionStatus === "connected" ? "LIVE API" : "API STATUS"}
-        </span>
-      </div>
+        </div>
+
+      </section>
 
       {/* ERROR */}
 
       {error && (
-        <div className="playground-error">
-          <AlertCircle size={18} />
+        <div className="playground-error" role="alert">
+
+          <AlertCircle size={19} />
+
           <span>{error}</span>
+
           <button
             type="button"
             onClick={() => setError("")}
@@ -390,36 +559,46 @@ export default function InferencePlayground() {
           >
             ×
           </button>
+
         </div>
       )}
 
-      {/* MAIN LAYOUT */}
+      {/* MAIN CONTENT */}
 
       <div className="playground-layout">
+
         <main className="playground-main">
+
           {/* MODEL SELECTION */}
 
           <section className="playground-panel model-selection-panel">
+
             <div className="playground-section-heading">
+
               <div className="playground-heading-icon">
                 <BrainCircuit size={19} />
               </div>
 
               <div>
                 <h3>Model Selection</h3>
-                <p>Select a model registered in your backend.</p>
+                <p>Select a registered backend model.</p>
               </div>
+
             </div>
 
             <div className="model-select-wrapper">
+
               <select
                 value={selectedModel}
                 onChange={(event) => setSelectedModel(event.target.value)}
-                disabled={modelsLoading || models.length === 0}
+                disabled={modelsLoading || models.length === 0 || loading}
               >
+
                 {models.length === 0 && (
-                  <option value="tinyllama">
-                    Backend default: tinyllama
+                  <option value="">
+                    {modelsLoading
+                      ? "Loading models..."
+                      : "No registered models available"}
                   </option>
                 )}
 
@@ -428,77 +607,103 @@ export default function InferencePlayground() {
                     {model.name}
                   </option>
                 ))}
+
               </select>
+
+              <ChevronDown size={17} />
+
             </div>
 
             <div className="selected-model-info">
+
               <div className="selected-model-icon">
-                <Cpu size={23} />
+                <Cpu size={24} />
               </div>
 
-              <div>
+              <div className="selected-model-details">
+
                 <strong>
                   {modelsLoading
-                    ? "Loading registered models..."
-                    : selectedModelInfo?.name || "tinyllama"}
+                    ? "Loading models..."
+                    : selectedModelInfo?.name || "No model selected"}
                 </strong>
 
                 <p>
                   {selectedModelInfo?.description ||
-                    (models.length === 0
-                      ? "Using the chat endpoint's default model value."
-                      : "Selected backend model")}
+                    "Connect your backend and register a model."}
                 </p>
+
               </div>
 
-              <span className="model-available">
+              <span
+                className={`model-available ${
+                  models.length > 0 ? "available" : "unavailable"
+                }`}
+              >
                 {modelsLoading
                   ? "Loading"
                   : models.length > 0
                     ? "Registered"
-                    : "Default"}
+                    : "Unavailable"}
               </span>
+
             </div>
 
-            {models.length === 0 && !modelsLoading && (
-              <p className="parameter-hint">
-                The model registry returned no models. The chat endpoint
-                defaults to tinyllama. Register a model in the backend to
-                populate this list.
-              </p>
+            {!modelsLoading && models.length === 0 && (
+              <div className="model-empty-notice">
+                <Info size={16} />
+
+                <span>
+                  No models were returned by the model registry.
+                  Check your backend /models endpoint.
+                </span>
+              </div>
             )}
+
           </section>
 
-          {/* PROMPT */}
+          {/* INPUT PROMPT */}
 
           <section className="playground-panel prompt-panel">
+
             <div className="playground-panel-header">
+
               <div>
                 <h3>
-                  <Terminal size={18} />
+                  <Terminal size={19} />
                   Input Prompt
                 </h3>
+
                 <p>Enter the prompt you want the model to process.</p>
               </div>
 
               <span className="prompt-counter">
-                {prompt.length}/10000
+                {formatNumber(prompt.length)}/{MAX_PROMPT_LENGTH}
               </span>
+
             </div>
 
             <textarea
               className="prompt-textarea"
               value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
+              onChange={(event) => {
+                setPrompt(event.target.value);
+                if (error) setError("");
+              }}
               onKeyDown={handlePromptKeyDown}
-              placeholder="Enter your prompt here..."
-              maxLength={10000}
+              placeholder="Enter your prompt here...
+
+Example: Explain how distributed memory improves large language model inference."
+              maxLength={MAX_PROMPT_LENGTH}
               rows={8}
               disabled={loading}
             />
 
             <div className="prompt-footer">
-              <span>Ctrl + Enter to generate</span>
+
+              <span>
+                <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to generate
+              </span>
 
               <button
                 type="button"
@@ -509,18 +714,23 @@ export default function InferencePlayground() {
                 <Trash2 size={15} />
                 Clear
               </button>
+
             </div>
+
           </section>
 
-          {/* PARAMETERS */}
+          {/* GENERATION PARAMETERS */}
 
           <section className="playground-panel parameters-panel">
+
             <div className="playground-panel-header">
+
               <div>
                 <h3>
-                  <Settings2 size={18} />
+                  <Settings2 size={19} />
                   Generation Parameters
                 </h3>
+
                 <p>Configure the inference request.</p>
               </div>
 
@@ -533,10 +743,15 @@ export default function InferencePlayground() {
                 <RotateCcw size={14} />
                 Reset
               </button>
+
             </div>
 
             <div className="parameter-grid">
+
+              {/* TEMPERATURE */}
+
               <div className="parameter-control">
+
                 <div className="parameter-label">
                   <label htmlFor="temperature">Temperature</label>
                   <strong>{temperature.toFixed(1)}</strong>
@@ -555,12 +770,21 @@ export default function InferencePlayground() {
                   disabled={loading}
                 />
 
+                <div className="parameter-range-labels">
+                  <span>Focused</span>
+                  <span>Creative</span>
+                </div>
+
                 <span className="parameter-hint">
                   Controls response randomness.
                 </span>
+
               </div>
 
+              {/* MAX TOKENS */}
+
               <div className="parameter-control">
+
                 <div className="parameter-label">
                   <label htmlFor="maxTokens">Maximum Tokens</label>
                   <strong>{maxTokens}</strong>
@@ -579,12 +803,21 @@ export default function InferencePlayground() {
                   disabled={loading}
                 />
 
+                <div className="parameter-range-labels">
+                  <span>1</span>
+                  <span>2048</span>
+                </div>
+
                 <span className="parameter-hint">
-                  Maximum response length.
+                  Maximum generated token limit.
                 </span>
+
               </div>
 
+              {/* TOP P */}
+
               <div className="parameter-control">
+
                 <div className="parameter-label">
                   <label htmlFor="topP">Top P</label>
                   <strong>{topP.toFixed(2)}</strong>
@@ -593,7 +826,7 @@ export default function InferencePlayground() {
                 <input
                   id="topP"
                   type="range"
-                  min="0"
+                  min="0.05"
                   max="1"
                   step="0.05"
                   value={topP}
@@ -603,81 +836,118 @@ export default function InferencePlayground() {
                   disabled={loading}
                 />
 
+                <div className="parameter-range-labels">
+                  <span>0.05</span>
+                  <span>1.00</span>
+                </div>
+
                 <span className="parameter-hint">
-                  Display setting only. The current chat API does not
-                  accept top_p.
+                  Nucleus sampling probability.
                 </span>
+
               </div>
+
             </div>
+
           </section>
 
-          {/* GENERATE */}
+          {/* GENERATE ACTION */}
 
           <div className="generate-actions">
+
             <div className="generate-info">
-              <Zap size={16} />
-              Real backend inference
+              <Zap size={17} />
+              <span>Real backend inference</span>
             </div>
 
             <button
               type="button"
               className="generate-button"
               onClick={handleGenerate}
-              disabled={loading || !prompt.trim()}
+              disabled={
+                loading ||
+                !prompt.trim() ||
+                !selectedModel ||
+                modelsLoading
+              }
             >
+
               {loading ? (
                 <>
                   <RefreshCw size={17} className="animate-spin" />
-                  Generating...
+                  Generating response...
                 </>
               ) : (
                 <>
                   <Send size={17} />
                   Generate Response
+                  <span className="generate-arrow">→</span>
                 </>
               )}
+
             </button>
+
           </div>
 
-          {/* RESPONSE */}
+          {/* MODEL RESPONSE */}
 
           <section className="playground-panel response-panel">
+
             <div className="playground-panel-header">
+
               <div>
                 <h3>
-                  <Sparkles size={18} />
+                  <Sparkles size={19} />
                   Model Response
                 </h3>
-                <p>Output returned by the inference backend.</p>
+
+                <p>Output returned by your inference backend.</p>
               </div>
 
-              {response && (
+              {response !== "" && (
                 <button
                   type="button"
                   className="copy-response-button"
                   onClick={handleCopy}
                 >
-                  {copied ? <Check size={15} /> : <Copy size={15} />}
-                  {copied ? "Copied" : "Copy"}
+                  {copied ? (
+                    <Check size={16} />
+                  ) : (
+                    <Copy size={16} />
+                  )}
+
+                  {copied ? "Copied" : "Copy response"}
                 </button>
               )}
+
             </div>
 
             <div className="response-content">
+
               {loading ? (
+
                 <div className="response-loading">
+
                   <div className="loading-animation">
                     <span />
                     <span />
                     <span />
                   </div>
 
-                  <p>Waiting for the inference engine...</p>
+                  <h4>Generating response</h4>
+
+                  <p>
+                    Your inference engine is processing the request.
+                  </p>
+
                 </div>
-              ) : response ? (
+
+              ) : response !== "" ? (
+
                 <div className="generated-response">
+
                   <div className="response-success-label">
-                    <Check size={15} />
+                    <CheckCircle2 size={16} />
                     Inference completed successfully
                   </div>
 
@@ -688,9 +958,13 @@ export default function InferencePlayground() {
                       Request ID: {requestId}
                     </div>
                   )}
+
                 </div>
+
               ) : (
+
                 <div className="response-empty">
+
                   <div className="response-empty-icon">
                     <Sparkles size={30} />
                   </div>
@@ -698,61 +972,77 @@ export default function InferencePlayground() {
                   <h4>No response generated yet</h4>
 
                   <p>
-                    Enter a prompt and click Generate Response to run
-                    inference through your backend.
+                    Enter a prompt and click Generate Response
+                    to execute inference through your backend.
                   </p>
+
                 </div>
+
               )}
+
             </div>
+
           </section>
+
         </main>
 
-        {/* SIDEBAR */}
+        {/* RIGHT SIDEBAR */}
 
         <aside className="playground-sidebar">
+
           {/* EXECUTION STATUS */}
 
           <section className="playground-panel execution-panel">
+
             <div className="playground-section-heading">
+
               <div className="playground-heading-icon">
-                <ActivityIcon />
+                <Activity size={19} />
               </div>
 
               <div>
                 <h3>Execution Status</h3>
-                <p>Backend connection</p>
+                <p>Inference service status</p>
               </div>
+
             </div>
 
-            <div className="execution-status">
-              <span
-                className={
-                  connectionStatus === "connected"
-                    ? "playground-live-dot"
-                    : ""
-                }
-              />
+            <div className={`execution-status status-${connectionStatus}`}>
 
-              {connectionStatus === "connected"
-                ? "Connected"
-                : connectionStatus === "checking"
-                  ? "Checking connection"
-                  : "Disconnected"}
+              {connectionStatus === "connected" ? (
+                <span className="playground-live-dot" />
+              ) : connectionStatus === "checking" ? (
+                <RefreshCw size={15} className="animate-spin" />
+              ) : (
+                <WifiOff size={15} />
+              )}
+
+              <strong>
+                {connectionStatus === "connected"
+                  ? "Connected"
+                  : connectionStatus === "checking"
+                    ? "Checking connection"
+                    : "Disconnected"}
+              </strong>
+
             </div>
 
             <div className="execution-detail">
               <span>API server</span>
-              <strong>{API_BASE}</strong>
+              <strong title={API_BASE}>FastAPI</strong>
             </div>
 
             <div className="execution-detail">
               <span>Selected model</span>
-              <strong>{selectedModel}</strong>
+              <strong title={selectedModel || "None"}>
+                {selectedModel || "None"}
+              </strong>
             </div>
 
             <div className="execution-detail">
               <span>Generation status</span>
-              <strong>
+
+              <strong className={loading ? "running-text" : ""}>
                 {loading
                   ? "Running"
                   : hasGenerated
@@ -763,74 +1053,86 @@ export default function InferencePlayground() {
 
             <div className="execution-detail">
               <span>Request ID</span>
-              <strong>{requestId || "Not available"}</strong>
+              <strong title={requestId}>
+                {requestId || "Not available"}
+              </strong>
             </div>
+
           </section>
 
-          {/* METRICS */}
+          {/* EXECUTION METRICS */}
 
           <section className="playground-panel metrics-panel">
+
             <div className="playground-section-heading">
+
               <div className="playground-heading-icon">
-                <Zap size={18} />
+                <Gauge size={19} />
               </div>
 
               <div>
                 <h3>Execution Metrics</h3>
-                <p>Measured for the latest request</p>
+                <p>Latest inference request</p>
               </div>
+
             </div>
 
             <div className="metric-card latency-metric">
+
               <div className="metric-icon">
-                <Clock3 size={18} />
+                <Clock3 size={19} />
               </div>
 
               <div>
                 <span>Client latency</span>
+
                 <strong>
-                  {metrics.latency !== null
-                    ? `${metrics.latency} ms`
-                    : "--"}
+                  {formatLatency(metrics.latency)}
                 </strong>
               </div>
+
             </div>
 
             <div className="metric-card token-metric">
+
               <div className="metric-icon">
-                <Database size={18} />
+                <FileText size={19} />
               </div>
 
               <div>
                 <span>Response characters</span>
+
                 <strong>
                   {metrics.characters !== null
-                    ? metrics.characters.toLocaleString()
+                    ? formatNumber(metrics.characters)
                     : "--"}
                 </strong>
               </div>
+
             </div>
 
-            <p className="parameter-hint">
-              Latency is measured by the browser from request start to
-              response completion. Character count is the returned text
-              length. The current API does not return token usage or
-              backend throughput.
-            </p>
+            <div className="metrics-note">
+              Latency is measured in the browser. Character count
+              represents the returned response length, not token usage.
+            </div>
+
           </section>
 
           {/* SETTINGS SUMMARY */}
 
           <section className="playground-panel settings-summary-panel">
+
             <div className="playground-section-heading">
+
               <div className="playground-heading-icon">
-                <Settings2 size={18} />
+                <Settings2 size={19} />
               </div>
 
               <div>
                 <h3>Settings Summary</h3>
-                <p>Current request configuration</p>
+                <p>Current configuration</p>
               </div>
+
             </div>
 
             <div className="setting-summary-row">
@@ -839,7 +1141,7 @@ export default function InferencePlayground() {
             </div>
 
             <div className="setting-summary-row">
-              <span>Max tokens</span>
+              <span>Maximum tokens</span>
               <strong>{maxTokens}</strong>
             </div>
 
@@ -850,51 +1152,70 @@ export default function InferencePlayground() {
 
             <div className="setting-summary-row">
               <span>Model</span>
-              <strong>{selectedModel}</strong>
+              <strong title={selectedModel}>
+                {selectedModel || "Not selected"}
+              </strong>
             </div>
+
           </section>
 
           {/* INFRASTRUCTURE */}
 
           <section className="playground-panel infrastructure-panel">
+
             <div className="infrastructure-heading">
-              <Database size={18} />
+              <Server size={19} />
               <h3>Infrastructure</h3>
             </div>
 
             <div className="infrastructure-status">
+
               <span
                 className={
                   connectionStatus === "connected"
                     ? "playground-live-dot"
-                    : ""
+                    : "infrastructure-offline-dot"
                 }
               />
 
-              <span>
+              <strong>
                 {connectionStatus === "connected"
                   ? "API reachable"
-                  : "API unavailable"}
-              </span>
+                  : connectionStatus === "checking"
+                    ? "Checking API"
+                    : "API unavailable"}
+              </strong>
+
             </div>
 
             <p>
               Distributed Memory Grid inference service
             </p>
+
+            <div className="infrastructure-api">
+              <span>Endpoint</span>
+              <strong>/api/v1/chat</strong>
+            </div>
+
           </section>
+
         </aside>
+
       </div>
 
       {/* FOOTER */}
 
-      <div className="playground-footer">
-        <span>Distributed Memory Grid</span>
+      <footer className="playground-footer">
+
+        <span>
+          <BrainCircuit size={15} />
+          Distributed Memory Grid
+        </span>
+
         <span>FastAPI Inference Integration</span>
-      </div>
+
+      </footer>
+
     </div>
   );
-}
-
-function ActivityIcon() {
-  return <Wifi size={18} />;
 }
